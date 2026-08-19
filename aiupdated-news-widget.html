@@ -256,6 +256,56 @@
       transform: rotate(360deg);
     }
 
+    .settings-btn {
+      background: none;
+      border: none;
+      cursor: pointer;
+      color: #fce7f3;
+      margin-right: 0.75rem;
+      transition: color 0.3s ease;
+    }
+
+    .settings-btn:hover {
+      color: white;
+    }
+
+    .settings-btn svg {
+      height: 1.125rem;
+      width: 1.125rem;
+    }
+
+    .kimi-label {
+      display: block;
+      font-size: 0.75rem;
+      color: #9ca3af;
+      margin-bottom: 0.25rem;
+    }
+
+    .kimi-input {
+      width: 100%;
+      padding: 0.5rem 0.75rem;
+      margin-bottom: 1rem;
+      background-color: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(253, 242, 248, 0.3);
+      border-radius: 0.375rem;
+      color: white;
+      font-size: 0.875rem;
+    }
+
+    .kimi-hint {
+      font-size: 0.75rem;
+      color: #6b7280;
+      margin-bottom: 1rem;
+      line-height: 1.5;
+    }
+
+    .kimi-badge {
+      font-size: 0.65rem;
+      color: #f9a8d4;
+      margin-left: 6px;
+      letter-spacing: 0.05em;
+    }
+
     .view-all-btn {
       background: linear-gradient(to right, #fce7f3, #f9a8d4);
       color: white;
@@ -447,6 +497,12 @@
           <h1 class="title pink-cyber-glow title-font">AI PULSE</h1>
         </div>
         <div class="header-right">
+          <button class="settings-btn" id="kimiSettingsBtn" title="Kimi K3 API settings">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+          </button>
           <div class="dot-pulse"></div>
           <span class="live-indicator pink-cyber-glow title-font">LIVE</span>
         </div>
@@ -506,6 +562,26 @@
         </button>
       </div>
       <div class="all-news-container" id="allNewsContainer"></div>
+    </div>
+  </div>
+
+  <!-- Kimi K3 Settings Modal -->
+  <div class="modal" id="kimiSettingsModal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title pink-cyber-glow title-font">Kimi K3 Settings</h2>
+        <button class="close-btn" id="closeKimiSettings">
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <label class="kimi-label" for="kimiApiKeyInput">API key</label>
+      <input class="kimi-input" id="kimiApiKeyInput" type="password" placeholder="sk-..." autocomplete="off" />
+      <label class="kimi-label" for="kimiBaseUrlInput">API base URL</label>
+      <input class="kimi-input" id="kimiBaseUrlInput" type="text" placeholder="https://platform.kimi.ai/v1" autocomplete="off" />
+      <p class="kimi-hint">Stored only in this browser and sent directly to Kimi's API. Get a key at platform.kimi.ai. Leave empty to keep the built-in sample summaries.</p>
+      <button class="view-all-btn title-font" id="saveKimiSettings" style="width: 100%;">Save</button>
     </div>
   </div>
 
@@ -601,6 +677,98 @@
     const allNewsModal = document.getElementById('allNewsModal');
     const allNewsContainer = document.getElementById('allNewsContainer');
     const closeAllNews = document.getElementById('closeAllNews');
+    const kimiSettingsBtn = document.getElementById('kimiSettingsBtn');
+    const kimiSettingsModal = document.getElementById('kimiSettingsModal');
+    const kimiApiKeyInput = document.getElementById('kimiApiKeyInput');
+    const kimiBaseUrlInput = document.getElementById('kimiBaseUrlInput');
+    const closeKimiSettings = document.getElementById('closeKimiSettings');
+    const saveKimiSettingsBtn = document.getElementById('saveKimiSettings');
+
+    // --- Kimi K3 summarization ---
+    // Uses Kimi K3's OpenAI-compatible chat completions API (https://platform.kimi.ai)
+    // to replace each article's static teaser with a freshly generated one-sentence summary.
+    const KIMI_STORAGE_KEY = 'kimiApiKey';
+    const KIMI_STORAGE_BASE_URL = 'kimiBaseUrl';
+    const KIMI_DEFAULT_BASE_URL = 'https://platform.kimi.ai/v1';
+    const kimiSummaryCache = {};
+    // Sandboxed iframes (e.g. some Notion embeds) can throw on localStorage access
+    // rather than just being empty, so fall back to an in-memory store for the session.
+    const kimiMemoryConfig = { apiKey: '', baseUrl: '' };
+
+    function getKimiConfig() {
+      try {
+        return {
+          apiKey: localStorage.getItem(KIMI_STORAGE_KEY) || '',
+          baseUrl: localStorage.getItem(KIMI_STORAGE_BASE_URL) || KIMI_DEFAULT_BASE_URL
+        };
+      } catch (err) {
+        return {
+          apiKey: kimiMemoryConfig.apiKey,
+          baseUrl: kimiMemoryConfig.baseUrl || KIMI_DEFAULT_BASE_URL
+        };
+      }
+    }
+
+    function saveKimiConfigValues(apiKey, baseUrl) {
+      const trimmedKey = apiKey.trim();
+      const trimmedBaseUrl = (baseUrl || KIMI_DEFAULT_BASE_URL).trim();
+      kimiMemoryConfig.apiKey = trimmedKey;
+      kimiMemoryConfig.baseUrl = trimmedBaseUrl;
+      try {
+        localStorage.setItem(KIMI_STORAGE_KEY, trimmedKey);
+        localStorage.setItem(KIMI_STORAGE_BASE_URL, trimmedBaseUrl);
+      } catch (err) {
+        // Storage unavailable (e.g. sandboxed iframe) - the in-memory value above still applies for this session.
+      }
+    }
+
+    async function summarizeWithKimi(article) {
+      const { apiKey, baseUrl } = getKimiConfig();
+      if (!apiKey) return null;
+      if (kimiSummaryCache[article.id]) return kimiSummaryCache[article.id];
+
+      const response = await fetch(`${baseUrl.replace(/\/$/, '')}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${apiKey}`
+        },
+        body: JSON.stringify({
+          model: 'kimi-k3',
+          messages: [
+            { role: 'system', content: 'You summarize AI news articles in a single concise sentence (max 25 words). Reply with only the sentence, no preamble.' },
+            { role: 'user', content: `${article.title}\n\n${article.content.join('\n\n')}` }
+          ],
+          max_tokens: 120,
+          reasoning_effort: 'low'
+        })
+      });
+
+      if (!response.ok) {
+        throw new Error(`Kimi API error ${response.status}`);
+      }
+
+      const data = await response.json();
+      const summary = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content
+        ? data.choices[0].message.content.trim()
+        : null;
+
+      if (summary) kimiSummaryCache[article.id] = summary;
+      return summary;
+    }
+
+    function refineSummaryElement(el, article) {
+      if (!el) return;
+      summarizeWithKimi(article).then(summary => {
+        if (summary && el.isConnected) {
+          el.textContent = summary;
+          const badge = document.createElement('span');
+          badge.className = 'kimi-badge';
+          badge.textContent = 'Kimi K3';
+          el.appendChild(badge);
+        }
+      }).catch(err => console.warn('Kimi summarization failed:', err));
+    }
 
     // Functions
     function showLoading() {
@@ -639,6 +807,7 @@
 
           newsItem.addEventListener('click', () => openArticle(news));
           newsFeed.appendChild(newsItem);
+          refineSummaryElement(newsItem.querySelector('.news-summary'), news);
         });
       }, 1000);
     }
@@ -691,6 +860,7 @@
         });
 
         allNewsContainer.appendChild(newsItem);
+        refineSummaryElement(newsItem.querySelector('.news-summary'), news);
       });
 
       allNewsModal.classList.add('show');
@@ -736,7 +906,35 @@
       if (e.key === 'Escape') {
         closeArticleModal();
         closeAllNewsModal();
+        closeKimiSettingsModal();
       }
+    });
+
+    // Kimi K3 settings modal
+    function closeKimiSettingsModal() {
+      kimiSettingsModal.classList.remove('show');
+      document.body.style.overflow = '';
+    }
+
+    kimiSettingsBtn.addEventListener('click', () => {
+      const { apiKey, baseUrl } = getKimiConfig();
+      kimiApiKeyInput.value = apiKey;
+      kimiBaseUrlInput.value = baseUrl;
+      kimiSettingsModal.classList.add('show');
+      document.body.style.overflow = 'hidden';
+    });
+
+    closeKimiSettings.addEventListener('click', closeKimiSettingsModal);
+
+    kimiSettingsModal.addEventListener('click', (e) => {
+      if (e.target === kimiSettingsModal) closeKimiSettingsModal();
+    });
+
+    saveKimiSettingsBtn.addEventListener('click', () => {
+      saveKimiConfigValues(kimiApiKeyInput.value, kimiBaseUrlInput.value);
+      Object.keys(kimiSummaryCache).forEach(key => delete kimiSummaryCache[key]);
+      closeKimiSettingsModal();
+      displayNews(4);
     });
 
     // Initialize
